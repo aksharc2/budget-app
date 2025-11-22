@@ -1,0 +1,649 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1>Budget App – Dashboard</h1>
+
+<!-- Monthly summary section -->
+<h2>Summary for {{ summary_year }}-{{ "%02d"|format(summary_month) }}</h2>
+<p>
+    <strong>Income:</strong>
+    {{ "%.2f"|format(summary_income) }}
+    &nbsp; | &nbsp;
+    <strong>Expense:</strong>
+    {{ "%.2f"|format(summary_expense) }}
+    &nbsp; | &nbsp;
+    <strong>Net:</strong>
+    {{ "%.2f"|format(summary_net) }}
+</p>
+
+{% if summary_by_category %}
+<table>
+    <thead>
+        <tr>
+            <th>Category</th>
+            <th>Total</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for cat, amt in summary_by_category.items() %}
+        <tr>
+            <td>{{ cat }}</td>
+            <td>{{ "%.2f"|format(amt) }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>No transactions recorded this month yet.</p>
+{% endif %}
+
+<hr>
+
+<!-- Add transaction -->
+<h2>Add Transaction</h2>
+<form method="post" action="/ui/transactions">
+    <label>
+        Date
+        <input type="date" name="tx_date" value="{{ today }}" required>
+    </label>
+
+    <label>
+        Amount
+        <input type="number" step="0.01" name="amount" required>
+    </label>
+
+    <!-- Transaction type -->
+    <div style="margin-top: 0.5rem; margin-bottom: 0.5rem;">
+        <strong>Type:</strong>
+        <label style="margin-left: 0.5rem;">
+            <input type="radio" name="kind" value="expense" checked>
+            Expense
+        </label>
+        <label style="margin-left: 0.5rem;">
+            <input type="radio" name="kind" value="income">
+            Income
+        </label>
+    </div>
+
+    <label>
+        Category
+        <input name="category" list="category-list" autocomplete="off" required>
+        <datalist id="category-list">
+            {% for cat in categories %}
+                <option value="{{ cat }}"></option>
+            {% endfor %}
+        </datalist>
+    </label>
+
+    <label>
+        Description
+        <input type="text" name="description">
+    </label>
+
+    <label>
+        Account
+        <select id="account-select" name="account_id" required>
+            {% for acc in accounts %}
+                <option value="{{ acc.id }}">{{ acc.name }} ({{ acc.type }})</option>
+            {% endfor %}
+            <!-- Special option to create a new account -->
+            <option value="__new__">+ Create new account…</option>
+        </select>
+    </label>
+
+
+    <div id="inline-account-create" style="display:none; margin-top:0.5rem; padding:0.5rem; border:1px dashed #ccc; max-width:400px;">
+        <strong>Create new account</strong>
+        <div style="margin-top:0.3rem;">
+            <label>
+                Name
+                <input type="text" id="inline-account-name" placeholder="e.g. HDFC Credit Card">
+            </label>
+        </div>
+        <div style="margin-top:0.3rem;">
+            <label>
+                Type
+                <select id="inline-account-type">
+                    <option value="bank">Bank</option>
+                    <option value="credit-card">Credit card</option>
+                    <option value="cash">Cash</option>
+                    <option value="wallet">Wallet</option>
+                    <option value="loan">Loan</option>
+                    <option value="other">Other</option>
+                </select>
+            </label>
+        </div>
+        <div style="margin-top:0.4rem;">
+            <button type="button" id="inline-account-save">Save account</button>
+            <button type="button" id="inline-account-cancel">Cancel</button>
+        </div>
+    </div>
+
+
+    <div style="margin-top: 0.8rem;">
+        <button type="submit">Add transaction</button>
+    </div>
+</form>
+
+<hr>
+
+<!-- Upcoming bills + add bill -->
+<h2>Upcoming Bills (next 30 days)</h2>
+
+<form method="post" action="/ui/bills">
+    <h3>Add Bill</h3>
+    <label>
+        Name
+        <input type="text" id="bill-name" name="name" required>
+    </label>
+    <label>
+        Amount
+        <input type="number" step="0.01" id="bill-amount" name="amount" required>
+    </label>
+    <label>
+        Due date
+        <input type="date" id="bill-due-date" name="due_date" value="{{ today }}" required>
+    </label>
+    <label>
+        Account (optional, for credit cards / loans)
+        <select id="bill-account-select" name="account_id">
+            <option value="">-- None --</option>
+            {% for acc in accounts %}
+                <option
+                    value="{{ acc.id }}"
+                    data-type="{{ acc.type }}"
+                    data-billing-day="{{ acc.billing_day or '' }}"
+                    data-emi-amount="{{ acc.emi_amount or '' }}"
+                    data-emi-due-day="{{ acc.emi_due_day or '' }}"
+                >
+                    {{ acc.name }} ({{ acc.type }})
+                </option>
+            {% endfor %}
+        </select>
+    </label>
+    <div style="margin-top: 0.8rem;">
+        <button type="submit">Add bill</button>
+    </div>
+</form>
+
+
+{% if due_bills %}
+<table>
+    <thead>
+        <tr>
+            <th>Due date</th>
+            <th>Name</th>
+            <th>Amount</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for bill in due_bills %}
+        <tr>
+            <td>{{ bill.due_date }}</td>
+            <td>{{ bill.name }}</td>
+            <td>{{ "%.2f"|format(bill.amount) }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>No unpaid bills in the next 30 days.</p>
+{% endif %}
+
+<hr>
+
+<!-- Create new transaction account (standalone section) -->
+<h2 id="account-create-section">Create New Transaction Account</h2>
+<form method="post" action="/ui/accounts" style="max-width: 400px;">
+    <label>
+        Account name
+        <input
+            type="text"
+            id="new-account-name"
+            name="name"
+            placeholder="e.g. HDFC Credit Card"
+            required
+        >
+    </label>
+    <label>
+        Type
+        <select name="acc_type" required>
+            <option value="bank">Bank</option>
+            <option value="credit-card">Credit card</option>
+            <option value="cash">Cash</option>
+            <option value="wallet">Wallet</option>
+            <option value="loan">Loan</option>
+            <option value="other">Other</option>
+        </select>
+    </label>
+    <div style="margin-top: 0.5rem;">
+        <button type="submit">Add account</button>
+    </div>
+</form>
+
+<!-- Accounts list -->
+<h2>Transaction Accounts</h2>
+{% if accounts %}
+<table id="accounts-table">
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody id="accounts-tbody">
+        {% for acc in accounts %}
+        <tr
+            data-account-id="{{ acc.id }}"
+            data-account-name="{{ acc.name }}"
+            data-account-type="{{ acc.type }}"
+        >
+            <td>{{ acc.name }}</td>
+            <td>{{ acc.type }}</td>
+            <td>
+                <button type="button" class="edit-account">Edit</button>
+                <button type="button" class="delete-account">Delete</button>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>No accounts yet. Use “+ Create new account…” above or the form here.</p>
+{% endif %}
+
+
+<hr>
+
+<!-- Recent transactions -->
+<h2>Recent Transactions</h2>
+<table>
+    <thead>
+        <tr>
+            <th>Date</th>
+            <th>Account</th>
+            <th>Type</th>
+            <th>Category</th>
+            <th>Description</th>
+            <th>Amount</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for tx in transactions %}
+        <tr>
+            <td>{{ tx.date }}</td>
+            <td>{{ tx.account.name if tx.account else tx.account_id }}</td>
+            <td>{{ tx.kind }}</td>
+            <td>{{ tx.category }}</td>
+            <td>{{ tx.description }}</td>
+            <td>{{ "%.2f"|format(tx.amount) }}</td>
+        </tr>
+        {% else %}
+        <tr>
+            <td colspan="6">No transactions yet.</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+<!-- Script for dropdown behavior and account edit/delete -->
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const select = document.getElementById("account-select");
+    const NEW_VALUE = "__new__";
+    const txForm = document.querySelector('form[action="/ui/transactions"]');
+
+    const inlineBox = document.getElementById("inline-account-create");
+    const inlineName = document.getElementById("inline-account-name");
+    const inlineType = document.getElementById("inline-account-type");
+    const inlineSave = document.getElementById("inline-account-save");
+    const inlineCancel = document.getElementById("inline-account-cancel");
+
+        // ---------- Auto-fill bill details from account (credit-card / loan) ----------
+    const billAccountSelect = document.getElementById("bill-account-select");
+    const billNameInput = document.getElementById("bill-name");
+    const billAmountInput = document.getElementById("bill-amount");
+    const billDueInput = document.getElementById("bill-due-date");
+
+    function computeNextDateForDay(day) {
+        const d = new Date();
+        const targetDay = parseInt(day, 10);
+        if (isNaN(targetDay) || targetDay < 1 || targetDay > 31) {
+            return null;
+        }
+        let year = d.getFullYear();
+        let month = d.getMonth(); // 0-11
+        if (d.getDate() > targetDay) {
+            month += 1;
+        }
+        const result = new Date(year, month, targetDay);
+        // yyyy-mm-dd
+        return result.toISOString().slice(0, 10);
+    }
+
+    if (billAccountSelect && billNameInput && billAmountInput && billDueInput) {
+        billAccountSelect.addEventListener("change", function () {
+            const opt = billAccountSelect.selectedOptions[0];
+            if (!opt || !opt.value) {
+                return;
+            }
+
+            const accType = opt.getAttribute("data-type") || "";
+            const billingDay = opt.getAttribute("data-billing-day");
+            const emiAmount = opt.getAttribute("data-emi-amount");
+            const emiDueDay = opt.getAttribute("data-emi-due-day");
+
+            // For credit cards: default name + due date
+            if (accType === "credit-card") {
+                if (!billNameInput.value) {
+                    billNameInput.value = opt.textContent.trim();
+                }
+                if (billingDay) {
+                    const nextDate = computeNextDateForDay(billingDay);
+                    if (nextDate) {
+                        billDueInput.value = nextDate;
+                    }
+                }
+                // amount varies month to month, so we leave it for you to enter
+            }
+
+            // For loans: default name, amount, due date (EMI)
+            if (accType === "loan") {
+                if (!billNameInput.value) {
+                    billNameInput.value = opt.textContent.trim();
+                }
+                if (emiAmount && !billAmountInput.value) {
+                    billAmountInput.value = emiAmount;
+                }
+                const dueDay = emiDueDay || billingDay;
+                if (dueDay) {
+                    const nextDate = computeNextDateForDay(dueDay);
+                    if (nextDate) {
+                        billDueInput.value = nextDate;
+                    }
+                }
+            }
+        });
+    }
+
+    
+    // When user chooses "+ Create new account…" -> show inline form
+    if (select) {
+        select.addEventListener("change", function () {
+            if (select.value === NEW_VALUE) {
+                if (inlineBox) {
+                    inlineBox.style.display = "block";
+                }
+                if (inlineName) {
+                    inlineName.value = "";
+                    inlineName.focus();
+                }
+            } else {
+                if (inlineBox) {
+                    inlineBox.style.display = "none";
+                }
+            }
+        });
+    }
+
+    // Prevent submitting with account_id="__new__"
+    if (txForm && select) {
+        txForm.addEventListener("submit", function (e) {
+            if (select.value === NEW_VALUE) {
+                e.preventDefault();
+                window.alert(
+                    "Please save the new account or choose an existing one before saving the transaction."
+                );
+            }
+        });
+    }
+
+    // Save new account (inline)
+    if (inlineSave && select) {
+        inlineSave.addEventListener("click", async function () {
+            const name = inlineName ? inlineName.value.trim() : "";
+            const type = inlineType ? inlineType.value : "bank";
+
+            if (!name) {
+                window.alert("Please enter an account name.");
+                if (inlineName) inlineName.focus();
+                return;
+            }
+
+            try {
+                const resp = await fetch("/accounts", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ name, type }),
+                });
+
+                if (!resp.ok) {
+                    throw new Error("Server returned " + resp.status);
+                }
+
+                const acc = await resp.json();
+
+                // ---- 1) Update the dropdown ----
+                const newOption = document.createElement("option");
+                newOption.value = acc.id;
+                newOption.textContent = `${acc.name} (${acc.type})`;
+
+                const createOptIndex = select.options.length - 1; // last is __new__
+                select.add(newOption, select.options[createOptIndex]);
+
+                // Select the newly created account so it will be used for this transaction
+                select.value = String(acc.id);
+
+                // ---- 2) Update the accounts table without reload ----
+                // Make sure your table has: <tbody id="accounts-tbody">...</tbody>
+                const tbody = document.getElementById("accounts-tbody");
+                if (tbody) {
+                    const tr = document.createElement("tr");
+                    tr.setAttribute("data-account-id", acc.id);
+                    tr.setAttribute("data-account-name", acc.name);
+                    tr.setAttribute("data-account-type", acc.type);
+
+                    tr.innerHTML = `
+                        <td>${acc.name}</td>
+                        <td>${acc.type}</td>
+                        <td>
+                            <button type="button" class="edit-account">Edit</button>
+                            <button type="button" class="delete-account">Delete</button>
+                        </td>
+                    `;
+
+                    tbody.appendChild(tr);
+
+                    // attach edit/delete handlers for the new row
+                    const editBtn = tr.querySelector(".edit-account");
+                    const deleteBtn = tr.querySelector(".delete-account");
+
+                    if (editBtn) {
+                        editBtn.addEventListener("click", async () => {
+                            const currentName = tr.getAttribute("data-account-name") || "";
+                            const currentType = tr.getAttribute("data-account-type") || "bank";
+
+                            const newName =
+                                window.prompt("Account name:", currentName) || currentName;
+                            if (!newName) {
+                                return;
+                            }
+
+                            const newType =
+                                window.prompt(
+                                    "Account type (bank, credit-card, cash, wallet, loan, other):",
+                                    currentType
+                                ) || currentType;
+
+                            try {
+                                const resp = await fetch(`/accounts/${acc.id}`, {
+                                    method: "PUT",
+                                    headers: {
+                                        "Content-Type": "application/json",
+                                    },
+                                    body: JSON.stringify({ name: newName, type: newType }),
+                                });
+
+                                if (!resp.ok) {
+                                    throw new Error("Server returned " + resp.status);
+                                }
+
+                                // Easiest: reload to update all views
+                                location.reload();
+                            } catch (err) {
+                                console.error(err);
+                                window.alert("Failed to update account. Please try again.");
+                            }
+                        });
+                    }
+
+                    if (deleteBtn) {
+                        deleteBtn.addEventListener("click", async () => {
+                            const confirmDelete = window.confirm(
+                                `Delete account "${acc.name}"? This cannot be undone.`
+                            );
+                            if (!confirmDelete) {
+                                return;
+                            }
+
+                            try {
+                                const resp = await fetch(`/accounts/${acc.id}`, {
+                                    method: "DELETE",
+                                });
+
+                                if (resp.status === 400) {
+                                    const data = await resp.json();
+                                    window.alert(
+                                        data.detail ||
+                                            "Cannot delete account with existing transactions."
+                                    );
+                                    return;
+                                }
+
+                                if (!resp.ok && resp.status !== 204) {
+                                    throw new Error("Server returned " + resp.status);
+                                }
+
+                                // Reload to update the UI
+                                location.reload();
+                            } catch (err) {
+                                console.error(err);
+                                window.alert("Failed to delete account. Please try again.");
+                            }
+                        });
+                    }
+                }
+
+                // ---- 3) Hide inline form ----
+                if (inlineBox) {
+                    inlineBox.style.display = "none";
+                }
+            } catch (err) {
+                console.error(err);
+                window.alert("Failed to create account. Please try again.");
+            }
+        });
+    }
+
+    // Cancel inline account creation
+    if (inlineCancel && select) {
+        inlineCancel.addEventListener("click", function () {
+            if (inlineBox) {
+                inlineBox.style.display = "none";
+            }
+            // Reset dropdown to first real account (if any)
+            if (select.options.length > 0) {
+                select.selectedIndex = 0;
+            }
+        });
+    }
+
+    // Edit / Delete account buttons in existing table rows
+    const rows = document.querySelectorAll("tr[data-account-id]");
+
+    rows.forEach((row) => {
+        const accId = row.getAttribute("data-account-id");
+        const editBtn = row.querySelector(".edit-account");
+        const deleteBtn = row.querySelector(".delete-account");
+
+        if (editBtn) {
+            editBtn.addEventListener("click", async () => {
+                const currentName = row.getAttribute("data-account-name") || "";
+                const currentType = row.getAttribute("data-account-type") || "bank";
+
+                const newName =
+                    window.prompt("Account name:", currentName) || currentName;
+                if (!newName) {
+                    return;
+                }
+
+                const newType =
+                    window.prompt(
+                        "Account type (bank, credit-card, cash, wallet, loan, other):",
+                        currentType
+                    ) || currentType;
+
+                try {
+                    const resp = await fetch(`/accounts/${accId}`, {
+                        method: "PUT",
+                        headers: {
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: newName, type: newType }),
+                    });
+
+                    if (!resp.ok) {
+                        throw new Error("Server returned " + resp.status);
+                    }
+
+                    location.reload();
+                } catch (err) {
+                    console.error(err);
+                    window.alert("Failed to update account. Please try again.");
+                }
+            });
+        }
+
+        if (deleteBtn) {
+            deleteBtn.addEventListener("click", async () => {
+                const name = row.getAttribute("data-account-name") || "";
+                const confirmDelete = window.confirm(
+                    `Delete account "${name}"? This cannot be undone.`
+                );
+                if (!confirmDelete) {
+                    return;
+                }
+
+                try {
+                    const resp = await fetch(`/accounts/${accId}`, {
+                        method: "DELETE",
+                    });
+
+                    if (resp.status === 400) {
+                        const data = await resp.json();
+                        window.alert(
+                            data.detail ||
+                                "Cannot delete account with existing transactions."
+                        );
+                        return;
+                    }
+
+                    if (!resp.ok && resp.status !== 204) {
+                        throw new Error("Server returned " + resp.status);
+                    }
+
+                    location.reload();
+                } catch (err) {
+                    console.error(err);
+                    window.alert("Failed to delete account. Please try again.");
+                }
+            });
+        }
+    });
+});
+</script>
+
+
+{% endblock %}
